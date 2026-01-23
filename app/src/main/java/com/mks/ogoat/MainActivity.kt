@@ -14,6 +14,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -115,6 +116,47 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(root)
         showLocalModelsTab() // Initial tab
+
+        // Comprobar actualizaciones de GitHub
+        checkAppUpdates()
+    }
+
+    private fun checkAppUpdates() {
+        val updateManager = UpdateManager(this)
+        val currentVersion = "0.2.0" // VersionName actual
+        
+        lifecycleScope.launch {
+            val release = updateManager.checkForUpdates(currentVersion)
+            if (release != null) {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Nueva versión disponible")
+                    .setMessage("Se ha encontrado la versión ${release.tag_name}. ¿Quieres descargarla?")
+                    .setPositiveButton("Descargar") { _, _ ->
+                        startUpdateDownload(release)
+                    }
+                    .setNegativeButton("Más tarde", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun startUpdateDownload(release: GitHubRelease) {
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Descargando actualización")
+            .setMessage("0%")
+            .setCancelable(false)
+            .show()
+
+        lifecycleScope.launch {
+            try {
+                UpdateManager(this@MainActivity).downloadAndInstall(release) { progress ->
+                    runOnUiThread { dialog.setMessage("$progress%") }
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@MainActivity, "Error al actualizar: ${e.message}", Toast.LENGTH_LONG).show()
+                dialog.dismiss()
+            }
+        }
     }
 
     private fun showLocalModelsTab() {
@@ -491,14 +533,13 @@ class MainActivity : AppCompatActivity() {
                 val addresses = networkInterface.inetAddresses
                 while (addresses.hasMoreElements()) {
                     val address = addresses.nextElement()
-                    if (!address.isLoopbackAddress && address.hostAddress.contains(".")) {
-                        return address.hostAddress
+                    val host = address.hostAddress
+                    if (!address.isLoopbackAddress && host != null && host.contains(".")) {
+                        return host
                     }
                 }
             }
-        } catch (e: Exception) {
-            Log.e("Ogoat", "Error obteniendo IP: ${e.message}")
-        }
+        } catch (ignore: Exception) {}
         return null
     }
 
