@@ -2,15 +2,17 @@ package com.mks.ogoat
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.os.Build
 import androidx.core.content.FileProvider
 import io.ktor.client.*
+import io.ktor.client.call.*
 import io.ktor.client.engine.okhttp.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
+import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import io.ktor.utils.io.*
+import io.ktor.utils.io.core.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -32,23 +34,27 @@ data class GitHubAsset(
 
 class UpdateManager(private val context: Context) {
     private val repoUrl = "https://api.github.com/repos/successbyfailure/ogoat/releases/latest"
+    
+    private val json = Json { 
+        ignoreUnknownKeys = true 
+    }
+
     private val client = HttpClient(OkHttp) {
         install(ContentNegotiation) {
-            json(Json { ignoreUnknownKeys = true })
+            json(json)
         }
     }
 
     suspend fun checkForUpdates(currentVersion: String): GitHubRelease? = withContext(Dispatchers.IO) {
         try {
             val response = client.get(repoUrl)
-            val release = response.bodyAsText().let { Json { ignoreUnknownKeys = true }.decodeFromString<GitHubRelease>(it) }
-            
-            // Compara v0.1.1 con v0.2.0 por ejemplo
-            if (isNewer(release.tag_name, currentVersion)) {
-                return@withContext release
+            if (response.status == HttpStatusCode.OK) {
+                val release = response.body<GitHubRelease>()
+                if (isNewer(release.tag_name, currentVersion)) {
+                    return@withContext release
+                }
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (ignore: Exception) {
         }
         null
     }
@@ -67,19 +73,21 @@ class UpdateManager(private val context: Context) {
         val asset = release.assets.find { it.name.endsWith(".apk") } ?: return@withContext
         val destFile = File(context.cacheDir, "update.apk")
         
-        val response = client.get(asset.browser_download_url)
-        val body = response.bodyAsChannel()
-        val contentLength = response.contentLength() ?: 0L
-        
-        var bytesRead = 0L
-        FileOutputStream(destFile).use { output ->
-            while (!body.isClosedForRead) {
-                val packet = body.readRemaining(128 * 1024)
-                while (!packet.isEmpty) {
-                    val bytes = packet.readBytes()
-                    output.write(bytes)
-                    bytesRead += bytes.size
-                    if (contentLength > 0) onProgress((bytesRead * 100 / contentLength).toInt())
+        client.prepareGet(asset.browser_download_url).execute { response ->
+            val channel = response.bodyAsChannel()
+            val contentLength = response.contentLength() ?: 0L
+            
+            var bytesRead = 0L
+            FileOutputStream(destFile).use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (!channel.isClosedForRead) {
+                    val read = channel.readAvailable(buffer)
+                    if (read == -1) break
+                    output.write(buffer, 0, read)
+                    bytesRead += read
+                    if (contentLength > 0) {
+                        onProgress((bytesRead * 100 / contentLength).toInt())
+                    }
                 }
             }
         }
