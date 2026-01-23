@@ -1,8 +1,8 @@
 package com.mks.ogoat
 
 import android.util.Log
+import androidx.core.net.toUri
 import io.ktor.client.*
-import io.ktor.client.call.*
 import io.ktor.client.engine.okhttp.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
@@ -112,7 +112,7 @@ class HFDownloader {
             val raw = response.bodyAsText()
             json.decodeFromString<HFModel>(raw)
         } else null
-    } catch (e: Exception) {
+    } catch (ignore: Exception) {
         null
     }
 
@@ -142,13 +142,12 @@ class HFDownloader {
                 val jsonString = response.bodyAsText()
                 json.decodeFromString<List<HFModel>>(jsonString)
             } else emptyList()
-        } catch (e: Exception) {
+        } catch (ignore: Exception) {
             emptyList()
         }
     }
 
     suspend fun downloadModel(modelId: String, fileName: String, destFile: File, onProgress: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
-        // Usamos la URL de descarga directa (LFS)
         val url = "https://huggingface.co/$modelId/resolve/main/$fileName?download=true"
         val requestBuilder = Request.Builder().url(url).header("User-Agent", "Ogoat-Android")
         if (hfToken.isNotEmpty()) requestBuilder.header("Authorization", "Bearer $hfToken")
@@ -163,7 +162,6 @@ class HFDownloader {
                 val body = response.body ?: throw Exception("Cuerpo de respuesta vacío")
                 val contentLength = body.contentLength()
                 
-                // Si el archivo es muy pequeño (pocos bytes), probablemente es un puntero LFS
                 if (contentLength > 0 && contentLength < 1000) {
                    Log.w("Ogoat", "Posible puntero LFS detectado por tamaño ($contentLength bytes)")
                 }
@@ -172,7 +170,7 @@ class HFDownloader {
                 destFile.parentFile?.mkdirs()
                 
                 var bytesReadTotal = 0L
-                val buffer = ByteArray(128 * 1024) // Buffer más grande para mejorar velocidad
+                val buffer = ByteArray(128 * 1024)
                 
                 FileOutputStream(destFile).use { output ->
                     while (true) {
@@ -185,13 +183,11 @@ class HFDownloader {
                     output.flush()
                 }
 
-                // Verificación de integridad básica
                 if (contentLength > 0 && bytesReadTotal != contentLength) {
                     destFile.delete()
                     throw Exception("Descarga incompleta: se recibieron $bytesReadTotal de $contentLength bytes")
                 }
                 
-                // Si el archivo termina en .task, MediaPipe espera un ZIP válido
                 if (fileName.endsWith(".task") && !isValidZip(destFile)) {
                     destFile.delete()
                     throw Exception("El archivo .task no es un ZIP válido (descarga corrupta)")
@@ -206,7 +202,7 @@ class HFDownloader {
     private fun isValidZip(file: File): Boolean {
         return try {
             java.util.zip.ZipFile(file).use { true }
-        } catch (e: Exception) {
+        } catch (ignore: Exception) {
             false
         }
     }
