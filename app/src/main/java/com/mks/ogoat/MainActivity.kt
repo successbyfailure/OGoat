@@ -6,9 +6,9 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
-import android.net.Uri
 import android.os.Bundle
 import android.os.StatFs
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -16,6 +16,9 @@ import android.view.ViewGroup
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.core.graphics.toColorInt
+import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -24,6 +27,7 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.launch
 import java.io.File
+import java.net.NetworkInterface
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -139,7 +143,7 @@ class MainActivity : AppCompatActivity() {
         val memPercent = (usedMem * 100 / totalMem).toInt()
 
         statusContent.addView(TextView(this).apply {
-            text = "Memoria RAM: $usedMem MB / $totalMem MB ($memPercent%)"
+            text = String.format(Locale.US, "Memoria RAM: %d MB / %d MB (%d%%)", usedMem, totalMem, memPercent)
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(getThemeColor(android.R.attr.textColorPrimary))
@@ -162,7 +166,7 @@ class MainActivity : AppCompatActivity() {
         val diskPercent = if (totalDisk > 0) (usedDisk * 100 / totalDisk).toInt() else 0
 
         statusContent.addView(TextView(this).apply {
-            text = "Espacio Disco: $usedDisk MB / $totalDisk MB ($diskPercent%)"
+            text = String.format(Locale.US, "Espacio Disco: %d MB / %d MB (%d%%)", usedDisk, totalDisk, diskPercent)
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
             setTextColor(getThemeColor(android.R.attr.textColorPrimary))
@@ -182,14 +186,14 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, 16, 0, 16)
             }
             loadedRow.addView(TextView(this).apply {
-                text = "Cargado: ${modelManager.getCurrentModelName()}"
+                text = String.format(Locale.US, "Cargado: %s", modelManager.getCurrentModelName())
                 textSize = 12f
-                setTextColor(Color.parseColor("#4CAF50"))
+                setTextColor("#4CAF50".toColorInt())
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             })
             loadedRow.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
                 text = "Descargar"
-                setTextColor(Color.parseColor("#E91E63"))
+                setTextColor("#E91E63".toColorInt())
                 textSize = 10f
                 setOnClickListener {
                     modelManager.unloadModel()
@@ -245,7 +249,7 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(getThemeColor(android.R.attr.textColorPrimary))
                 })
                 container.addView(TextView(this).apply {
-                    text = "Tamaño: ${formatSize(file.length())}"
+                    text = String.format(Locale.US, "Tamaño: %s", formatSize(file.length()))
                     textSize = 12f
                     setPadding(0, 4, 0, 16)
                     setTextColor(getThemeColor(android.R.attr.textColorSecondary))
@@ -356,14 +360,16 @@ class MainActivity : AppCompatActivity() {
                         gravity = Gravity.CENTER_VERTICAL
                     }
                     gatedRow.addView(TextView(this).apply { 
-                        text = "GATED - REQUIERE TOKEN"; 
-                        textSize = 10f; 
-                        setTextColor(Color.parseColor("#FF9800")) 
+                        text = "GATED - REQUIERE TOKEN"
+                        textSize = 10f
+                        setTextColor("#FF9800".toColorInt()) 
                     })
                     gatedRow.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
-                        text = "Aceptar Términos"; textSize = 9f; setPadding(16,0,0,0)
+                        text = "Aceptar Términos"
+                        textSize = 9f
+                        setPadding(16, 0, 0, 0)
                         setOnClickListener {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://huggingface.co/${model.id}")))
+                            startActivity(Intent(Intent.ACTION_VIEW, "https://huggingface.co/${model.id}".toUri()))
                         }
                     })
                     content.addView(gatedRow)
@@ -390,12 +396,13 @@ class MainActivity : AppCompatActivity() {
                                 lifecycleScope.launch {
                                     try {
                                         downloader.downloadModel(model.id, s.rfilename, localFile) { r, t ->
-                                            runOnUiThread { text = "${if(t>0) r*100/t else 0}%" }
+                                            runOnUiThread { text = String.format(Locale.US, "%d%%", if(t>0) r*100/t else 0) }
                                         }
                                         updateSearchList(container)
                                     } catch (e: Exception) {
                                         Toast.makeText(this@MainActivity, e.message, Toast.LENGTH_LONG).show()
-                                        text = "Error"; isEnabled = true
+                                        text = "Error"
+                                        isEnabled = true
                                     }
                                 }
                             }
@@ -420,7 +427,8 @@ class MainActivity : AppCompatActivity() {
         val serverCard = createCard()
         val sContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
         statusText = TextView(this).apply { 
-            text = "Servidor: Detenido"; setPadding(0, 0, 0, 16)
+            text = "Servidor: Detenido"
+            setPadding(0, 0, 0, 16)
             setTextColor(getThemeColor(android.R.attr.textColorPrimary))
         }
         sContent.addView(statusText)
@@ -429,13 +437,22 @@ class MainActivity : AppCompatActivity() {
         btns.addView(MaterialButton(this).apply {
             text = "Iniciar"
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            setOnClickListener { startForegroundService(Intent(this@MainActivity, OgoatService::class.java)); statusText.text = "Activo: 8080"; statusText.setTextColor(Color.GREEN) }
+            setOnClickListener { 
+                startForegroundService(Intent(this@MainActivity, OgoatService::class.java))
+                val ip = getLocalIpAddress() ?: "127.0.0.1"
+                statusText.text = String.format(Locale.US, "Activo: %s:8080", ip)
+                statusText.setTextColor(Color.GREEN) 
+            }
         })
         btns.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(16, 1) })
         btns.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = "Parar"
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            setOnClickListener { stopService(Intent(this@MainActivity, OgoatService::class.java)); statusText.text = "Detenido"; statusText.setTextColor(Color.GRAY) }
+            setOnClickListener { 
+                stopService(Intent(this@MainActivity, OgoatService::class.java))
+                statusText.text = "Detenido"
+                statusText.setTextColor(Color.GRAY) 
+            }
         })
         sContent.addView(btns)
         serverCard.addView(sContent)
@@ -453,7 +470,9 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 val t = et.text.toString().trim()
                 downloader.hfToken = t
-                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_TOKEN, t).apply()
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putString(KEY_TOKEN, t)
+                }
                 Toast.makeText(this@MainActivity, "Guardado", Toast.LENGTH_SHORT).show()
             }
         })
@@ -462,6 +481,25 @@ class MainActivity : AppCompatActivity() {
 
         scroll.addView(layout)
         tabContainer.addView(scroll)
+    }
+
+    private fun getLocalIpAddress(): String? {
+        try {
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+            while (interfaces.hasMoreElements()) {
+                val networkInterface = interfaces.nextElement()
+                val addresses = networkInterface.inetAddresses
+                while (addresses.hasMoreElements()) {
+                    val address = addresses.nextElement()
+                    if (!address.isLoopbackAddress && address.hostAddress.contains(".")) {
+                        return address.hostAddress
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("Ogoat", "Error obteniendo IP: ${e.message}")
+        }
+        return null
     }
 
     private fun createCard() = MaterialCardView(this).apply {

@@ -5,6 +5,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -12,6 +13,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.system.measureTimeMillis
 
 class ChatActivity : AppCompatActivity() {
@@ -60,7 +62,7 @@ class ChatActivity : AppCompatActivity() {
 
         val header = TextView(this).apply {
             val modelName = modelManager.getCurrentModelName() ?: "Ningún modelo cargado"
-            text = "Chat con: $modelName"
+            text = String.format(Locale.US, "Chat con: %s", modelName)
             textSize = 18f
             setPadding(0, 0, 0, 16)
             setTextColor(getThemeColor(android.R.attr.textColorPrimary))
@@ -90,6 +92,9 @@ class ChatActivity : AppCompatActivity() {
             setTextColor(getThemeColor(android.R.attr.textColorPrimary))
             setHintTextColor(getThemeColor(android.R.attr.textColorHint))
             backgroundTintList = android.content.res.ColorStateList.valueOf(getThemeColor(android.R.attr.textColorSecondary))
+            
+            // Solicitar foco y mostrar teclado
+            requestFocus()
         }
         inputLayout.addView(inputField)
 
@@ -101,6 +106,12 @@ class ChatActivity : AppCompatActivity() {
         root.addView(inputLayout)
 
         setContentView(root)
+        
+        // Mostrar el teclado automáticamente después de que la vista se haya cargado
+        inputField.post {
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(inputField, InputMethodManager.SHOW_IMPLICIT)
+        }
         
         if (!modelManager.isModelLoaded()) {
             addMessage("Sistema", "Error: Debes cargar un modelo desde la pantalla principal.")
@@ -116,7 +127,6 @@ class ChatActivity : AppCompatActivity() {
         inputField.setText("")
         sendButton.isEnabled = false
 
-        // Crear un mensaje de estado temporal
         val statusMsgView = addMessage("Ogoat", "Pensando...")
 
         lifecycleScope.launch {
@@ -125,14 +135,13 @@ class ChatActivity : AppCompatActivity() {
                 response = modelManager.generateResponse(text)
             }
 
-            // Estimación de tokens (aprox 1 token cada 4 caracteres)
             val estimatedTokens = response.length / 4.0
             val seconds = timeMs / 1000.0
             val tokensPerSec = if (seconds > 0) estimatedTokens / seconds else 0.0
 
-            val stats = "\n\n[Métricas: ${String.format("%.1f", seconds)}s | Est. ${String.format("%.1f", tokensPerSec)} t/s]"
+            val stats = String.format(Locale.US, "\n\n[Métricas: %.1fs | Est. %.1f t/s]", seconds, tokensPerSec)
             
-            statusMsgView.text = "Ogoat: $response$stats"
+            statusMsgView.text = String.format(Locale.US, "Ogoat: %s%s", response, stats)
             scrollChat.post { scrollChat.fullScroll(View.FOCUS_DOWN) }
             
             sendButton.isEnabled = true
@@ -141,7 +150,7 @@ class ChatActivity : AppCompatActivity() {
 
     private fun addMessage(sender: String, message: String): TextView {
         val msgView = TextView(this).apply {
-            text = "$sender: $message"
+            text = String.format(Locale.US, "%s: %s", sender, message)
             setPadding(0, 8, 0, 8)
             textSize = 16f
             setTextColor(getThemeColor(android.R.attr.textColorPrimary))
