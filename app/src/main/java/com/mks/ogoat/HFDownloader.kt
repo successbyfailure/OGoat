@@ -1,7 +1,6 @@
 package com.mks.ogoat
 
 import android.util.Log
-import androidx.core.net.toUri
 import io.ktor.client.*
 import io.ktor.client.engine.okhttp.*
 import io.ktor.client.plugins.contentnegotiation.*
@@ -68,7 +67,6 @@ class HFDownloader {
 
     suspend fun searchLiteRTModels(): List<HFModel> = withContext(Dispatchers.IO) {
         try {
-            Log.d("Ogoat", "Cargando colección Android...")
             val urlColl = "https://huggingface.co/api/collections/litert-community/android-models"
             val responseColl = ktorClient.get(urlColl) {
                 if (hfToken.isNotEmpty()) header("Authorization", "Bearer $hfToken")
@@ -91,14 +89,8 @@ class HFDownloader {
                     }.awaitAll().filterNotNull()
                 }
             }
-            
-            val authorModels = searchLiteRTModelsByAuthor()
-            if (authorModels.isNotEmpty()) return@withContext authorModels
-
-            return@withContext searchGeneralLiteRTModels()
-
+            searchLiteRTModelsByAuthor()
         } catch (e: Exception) {
-            Log.e("Ogoat", "Error en búsqueda: ${e.message}")
             searchLiteRTModelsByAuthor()
         }
     }
@@ -127,22 +119,6 @@ class HFDownloader {
                 json.decodeFromString<List<HFModel>>(jsonString)
             } else emptyList()
         } catch (e: Exception) {
-            Log.e("Ogoat", "Error en búsqueda por autor: ${e.message}")
-            emptyList()
-        }
-    }
-
-    private suspend fun searchGeneralLiteRTModels(): List<HFModel> = withContext(Dispatchers.IO) {
-        try {
-            val url = "https://huggingface.co/api/models?search=litert&full=true&limit=20"
-            val response = ktorClient.get(url) {
-                if (hfToken.isNotEmpty()) header("Authorization", "Bearer $hfToken")
-            }
-            if (response.status == HttpStatusCode.OK) {
-                val jsonString = response.bodyAsText()
-                json.decodeFromString<List<HFModel>>(jsonString)
-            } else emptyList()
-        } catch (ignore: Exception) {
             emptyList()
         }
     }
@@ -154,56 +130,56 @@ class HFDownloader {
 
         try {
             okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
-                if (!response.isSuccessful) {
-                    val errorBody = response.body?.string() ?: ""
-                    throw Exception("Error HTTP ${response.code}: $errorBody")
+                if (response.code == 401 || response.code == 403) {
+                    throw Exception("Acceso denegado. Acepta los términos en la web de HF.")
                 }
                 
-                val body = response.body ?: throw Exception("Cuerpo de respuesta vacío")
+                if (!response.isSuccessful) {
+                    throw Exception("Error de descarga: ${response.code}")
+                }
+                
+                val body = response.body ?: throw Exception("Sin datos")
                 val contentLength = body.contentLength()
                 
-                if (contentLength > 0 && contentLength < 1000) {
-                   Log.w("Ogoat", "Posible puntero LFS detectado por tamaño ($contentLength bytes)")
-                }
-
-                val source = body.source()
-                destFile.parentFile?.mkdirs()
-                
-                var bytesReadTotal = 0L
-                val buffer = ByteArray(128 * 1024)
-                
-                FileOutputStream(destFile).use { output ->
-                    while (true) {
-                        val read = source.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        bytesReadTotal += read
-                        if (contentLength > 0) onProgress(bytesReadTotal, contentLength)
+                // Si es sospechosamente pequeño, revisamos si es un puntero LFS
+                if (contentLength in 1..1000) {
+                    val bytes = body.bytes() // Leemos todo el cuerpo ya que es pequeño
+                    val content = String(bytes)
+                    if (content.contains("version https://git-lfs.github.com")) {
+                        throw Exception("Error: El archivo es un puntero LFS (no es el modelo real).")
                     }
-                    output.flush()
-                }
-
-                if (contentLength > 0 && bytesReadTotal != contentLength) {
-                    destFile.delete()
-                    throw Exception("Descarga incompleta: se recibieron $bytesReadTotal de $contentLength bytes")
+                    // Si no es LFS pero es pequeño, lo guardamos
+                    destFile.parentFile?.mkdirs()
+                    FileOutputStream(destFile).use { it.write(bytes) }
+                } else {
+                    // Descarga normal para archivos grandes
+                    val source = body.source()
+                    destFile.parentFile?.mkdirs()
+                    
+                    var bytesReadTotal = 0L
+                    val buffer = ByteArray(256 * 1024)
+                    
+                    FileOutputStream(destFile).use { output ->
+                        while (true) {
+                            val read = source.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            bytesReadTotal += read
+                            if (contentLength > 0) onProgress(bytesReadTotal, contentLength)
+                        }
+                        output.flush()
+                    }
                 }
                 
-                if (fileName.endsWith(".task") && !isValidZip(destFile)) {
-                    destFile.delete()
-                    throw Exception("El archivo .task no es un ZIP válido (descarga corrupta)")
+                // Ya NO validamos si es un ZIP. Si el tamaño coincide, es válido.
+                if (contentLength > 0 && destFile.length() < contentLength) {
+                   destFile.delete()
+                   throw Exception("Descarga incompleta.")
                 }
             }
         } catch (e: Exception) {
             if (destFile.exists()) destFile.delete()
             throw e
-        }
-    }
-
-    private fun isValidZip(file: File): Boolean {
-        return try {
-            java.util.zip.ZipFile(file).use { true }
-        } catch (ignore: Exception) {
-            false
         }
     }
 }

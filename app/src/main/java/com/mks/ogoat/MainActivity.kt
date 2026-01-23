@@ -3,11 +3,13 @@ package com.mks.ogoat
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.os.StatFs
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -39,6 +41,18 @@ class MainActivity : AppCompatActivity() {
     private val PREFS_NAME = "ogoat_prefs"
     private val KEY_TOKEN = "hf_token"
 
+    private fun getThemeColor(attr: Int): Int {
+        val typedValue = TypedValue()
+        if (theme.resolveAttribute(attr, typedValue, true)) {
+            return if (typedValue.resourceId != 0) {
+                ContextCompat.getColor(this, typedValue.resourceId)
+            } else {
+                typedValue.data
+            }
+        }
+        return Color.GRAY
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         modelManager = ModelManager.getInstance(this)
@@ -48,7 +62,7 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#F5F5F5"))
+            setBackgroundColor(getThemeColor(android.R.attr.windowBackground))
         }
 
         // Toolbar / Title
@@ -61,7 +75,7 @@ class MainActivity : AppCompatActivity() {
             text = "OGoat"
             textSize = 24f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.BLACK)
+            setTextColor(getThemeColor(android.R.attr.textColorPrimary))
         })
         root.addView(toolbar)
 
@@ -70,9 +84,11 @@ class MainActivity : AppCompatActivity() {
             addTab(newTab().setText("Modelos"))
             addTab(newTab().setText("Buscar"))
             addTab(newTab().setText("Config"))
-            setBackgroundColor(Color.WHITE)
-            setSelectedTabIndicatorColor(Color.BLACK)
-            setTabTextColors(Color.GRAY, Color.BLACK)
+            val surface = getThemeColor(com.google.android.material.R.attr.colorSurface)
+            val primary = getThemeColor(com.google.android.material.R.attr.colorPrimary)
+            setBackgroundColor(surface)
+            setSelectedTabIndicatorColor(primary)
+            setTabTextColors(Color.GRAY, primary)
         }
         root.addView(tabs)
 
@@ -112,6 +128,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(32, 32, 32, 32)
         }
 
+        val primaryColor = getThemeColor(com.google.android.material.R.attr.colorPrimary)
+
         // Memory Info
         val mi = ActivityManager.MemoryInfo()
         (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
@@ -124,11 +142,13 @@ class MainActivity : AppCompatActivity() {
             text = "Memoria RAM: $usedMem MB / $totalMem MB ($memPercent%)"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
+            setTextColor(getThemeColor(android.R.attr.textColorPrimary))
         })
         statusContent.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = memPercent
-            layoutParams = LinearLayout.LayoutParams(-1, 16).apply { setMargins(0, 4, 0, 16) }
+            progressTintList = ColorStateList.valueOf(primaryColor)
+            layoutParams = LinearLayout.LayoutParams(-1, 24).apply { setMargins(0, 8, 0, 16) }
         })
 
         // Disk Info
@@ -145,11 +165,13 @@ class MainActivity : AppCompatActivity() {
             text = "Espacio Disco: $usedDisk MB / $totalDisk MB ($diskPercent%)"
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
+            setTextColor(getThemeColor(android.R.attr.textColorPrimary))
         })
         statusContent.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = diskPercent
-            layoutParams = LinearLayout.LayoutParams(-1, 16).apply { setMargins(0, 4, 0, 16) }
+            progressTintList = ColorStateList.valueOf(primaryColor)
+            layoutParams = LinearLayout.LayoutParams(-1, 24).apply { setMargins(0, 8, 0, 16) }
         })
 
         // Loaded Model Info & Unload Button
@@ -157,7 +179,7 @@ class MainActivity : AppCompatActivity() {
             val loadedRow = LinearLayout(this).apply { 
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 0, 0, 16)
+                setPadding(0, 16, 0, 16)
             }
             loadedRow.addView(TextView(this).apply {
                 text = "Cargado: ${modelManager.getCurrentModelName()}"
@@ -166,7 +188,7 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             })
             loadedRow.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
-                text = "Descargar RAM"
+                text = "Descargar"
                 setTextColor(Color.parseColor("#E91E63"))
                 textSize = 10f
                 setOnClickListener {
@@ -179,29 +201,17 @@ class MainActivity : AppCompatActivity() {
 
         // Chat Button
         val chatBtn = MaterialButton(this).apply {
-            text = "Abrir Chat de Prueba"
+            text = "Abrir Chat"
             isEnabled = modelManager.isModelLoaded()
-            layoutParams = LinearLayout.LayoutParams(-1, -2)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 16, 0, 0) }
             setOnClickListener {
                 startActivity(Intent(this@MainActivity, ChatActivity::class.java))
             }
         }
         statusContent.addView(chatBtn)
 
-        // Clear Cache Button (Diagnostic)
-        statusContent.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
-            text = "Limpiar Caché de Modelos"
-            textSize = 10f
-            setOnClickListener {
-                cacheDir.deleteRecursively()
-                Toast.makeText(this@MainActivity, "Caché limpiada", Toast.LENGTH_SHORT).show()
-                showLocalModelsTab()
-            }
-        })
-
         statusCard.addView(statusContent)
         layout.addView(statusCard)
-        // -------------------------
         
         val localFiles = modelManager.getAvailableModelsDir().listFiles()?.filter { 
             it.name.endsWith(".bin") || it.name.endsWith(".task") || it.name.endsWith(".tflite")
@@ -212,13 +222,15 @@ class MainActivity : AppCompatActivity() {
                 text = "No hay modelos descargados."
                 gravity = Gravity.CENTER
                 setPadding(0, 50, 0, 50)
+                setTextColor(getThemeColor(android.R.attr.textColorSecondary))
             })
         } else {
             layout.addView(TextView(this).apply {
                 text = "Modelos locales"
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
-                setPadding(8, 0, 0, 16)
+                setPadding(8, 24, 0, 16)
+                setTextColor(getThemeColor(android.R.attr.textColorPrimary))
             })
             localFiles.forEach { file ->
                 val card = createCard()
@@ -230,25 +242,26 @@ class MainActivity : AppCompatActivity() {
                     text = file.name
                     textSize = 16f
                     setTypeface(null, Typeface.BOLD)
+                    setTextColor(getThemeColor(android.R.attr.textColorPrimary))
                 })
                 container.addView(TextView(this).apply {
                     text = "Tamaño: ${formatSize(file.length())}"
                     textSize = 12f
                     setPadding(0, 4, 0, 16)
+                    setTextColor(getThemeColor(android.R.attr.textColorSecondary))
                 })
 
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 val isLoaded = modelManager.getCurrentModelName() == file.name
                 row.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    text = if (isLoaded) "Recargar" else "Cargar en RAM"
+                    text = if (isLoaded) "Recargar" else "Cargar"
                     textSize = 11f
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     setOnClickListener {
                         lifecycleScope.launch {
                             try {
-                                Toast.makeText(this@MainActivity, "Cargando modelo...", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this@MainActivity, "Cargando...", Toast.LENGTH_SHORT).show()
                                 modelManager.loadModel(file.absolutePath)
-                                Toast.makeText(this@MainActivity, "Modelo Cargado", Toast.LENGTH_SHORT).show()
                                 showLocalModelsTab()
                             } catch (e: Exception) {
                                 Toast.makeText(this@MainActivity, "Error: ${e.message}", Toast.LENGTH_LONG).show()
@@ -285,33 +298,33 @@ class MainActivity : AppCompatActivity() {
             setPadding(32, 32, 32, 32)
         }
 
-        // Filtros
-        val filterCard = createCard()
-        val fContent = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(16, 8, 16, 8) }
-        val cbBin = CheckBox(this).apply { text = ".bin"; isChecked = filterBin; setOnCheckedChangeListener { _, isChecked -> filterBin = isChecked; updateSearchList(layout) } }
-        val cbTask = CheckBox(this).apply { text = ".task"; isChecked = filterTask; setOnCheckedChangeListener { _, isChecked -> filterTask = isChecked; updateSearchList(layout) } }
-        val cbTflite = CheckBox(this).apply { text = ".tflite"; isChecked = filterTflite; setOnCheckedChangeListener { _, isChecked -> filterTflite = isChecked; updateSearchList(layout) } }
-        fContent.addView(cbBin); fContent.addView(cbTask); fContent.addView(cbTflite)
-        filterCard.addView(fContent)
-        layout.addView(filterCard)
-
-        val resultsLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        layout.addView(resultsLayout)
-
         val refreshBtn = MaterialButton(this).apply {
             text = "Buscar en Hugging Face"
             setOnClickListener {
                 lifecycleScope.launch {
-                    resultsLayout.removeAllViews()
-                    resultsLayout.addView(ProgressBar(this@MainActivity).apply { 
+                    val resultsLayout = layout.findViewWithTag<LinearLayout>("results")
+                    resultsLayout?.removeAllViews()
+                    resultsLayout?.addView(ProgressBar(this@MainActivity).apply { 
                         layoutParams = LinearLayout.LayoutParams(100, 100).apply { gravity = Gravity.CENTER; setMargins(0, 50, 0, 0) }
                     })
                     allModels = downloader.searchLiteRTModels()
-                    updateSearchList(resultsLayout)
+                    updateSearchList(resultsLayout!!)
                 }
             }
         }
-        layout.addView(refreshBtn, 0)
+        layout.addView(refreshBtn)
+
+        val filterCard = createCard()
+        val fContent = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(16, 8, 16, 8) }
+        val cbBin = CheckBox(this).apply { text = ".bin"; isChecked = filterBin; setOnCheckedChangeListener { _, isChecked -> filterBin = isChecked; updateSearchList(layout.findViewWithTag("results")!!) } }
+        val cbTask = CheckBox(this).apply { text = ".task"; isChecked = filterTask; setOnCheckedChangeListener { _, isChecked -> filterTask = isChecked; updateSearchList(layout.findViewWithTag("results")!!) } }
+        val cbTflite = CheckBox(this).apply { text = ".tflite"; isChecked = filterTflite; setOnCheckedChangeListener { _, isChecked -> filterTflite = isChecked; updateSearchList(layout.findViewWithTag("results")!!) } }
+        fContent.addView(cbBin); fContent.addView(cbTask); fContent.addView(cbTflite)
+        filterCard.addView(fContent)
+        layout.addView(filterCard)
+
+        val resultsLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tag = "results" }
+        layout.addView(resultsLayout)
 
         scroll.addView(layout)
         tabContainer.addView(scroll)
@@ -330,8 +343,13 @@ class MainActivity : AppCompatActivity() {
             if (files.isNotEmpty()) {
                 val card = createCard()
                 val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
-                content.addView(TextView(this).apply { text = model.id.split("/").last(); textSize = 16f; setTypeface(null, Typeface.BOLD) })
-                
+                content.addView(TextView(this).apply { 
+                    text = model.id.split("/").last()
+                    textSize = 16f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(getThemeColor(android.R.attr.textColorPrimary))
+                })
+
                 if (model.gated != null) {
                     val gatedRow = LinearLayout(this).apply { 
                         orientation = LinearLayout.HORIZONTAL
@@ -350,14 +368,19 @@ class MainActivity : AppCompatActivity() {
                     })
                     content.addView(gatedRow)
                 }
-
+                
                 files.forEach { s ->
                     val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 8, 0, 8) }
-                    row.addView(TextView(this).apply { text = s.rfilename; textSize = 12f; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) })
+                    row.addView(TextView(this).apply { 
+                        text = s.rfilename
+                        textSize = 12f
+                        layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                        setTextColor(getThemeColor(android.R.attr.textColorPrimary))
+                    })
                     
                     val localFile = File(modelManager.getAvailableModelsDir(), s.rfilename)
                     if (localFile.exists()) {
-                        row.addView(TextView(this).apply { text = "✓"; setTextColor(Color.GREEN) })
+                        row.addView(TextView(this).apply { text = "✓"; setTextColor(Color.GREEN); textSize = 18f })
                     } else {
                         row.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
                             text = "Bajar"
@@ -394,10 +417,12 @@ class MainActivity : AppCompatActivity() {
             setPadding(32, 32, 32, 32)
         }
 
-        // Server Card
         val serverCard = createCard()
         val sContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
-        statusText = TextView(this).apply { text = "Servidor: Detenido"; setPadding(0, 0, 0, 16) }
+        statusText = TextView(this).apply { 
+            text = "Servidor: Detenido"; setPadding(0, 0, 0, 16)
+            setTextColor(getThemeColor(android.R.attr.textColorPrimary))
+        }
         sContent.addView(statusText)
         
         val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -413,7 +438,6 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { stopService(Intent(this@MainActivity, OgoatService::class.java)); statusText.text = "Detenido"; statusText.setTextColor(Color.GRAY) }
         })
         sContent.addView(btns)
-        
         serverCard.addView(sContent)
         layout.addView(serverCard)
 
@@ -442,13 +466,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun createCard() = MaterialCardView(this).apply {
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, 24) }
-        radius = 24f; cardElevation = 4f; setCardBackgroundColor(Color.WHITE)
+        radius = 24f; cardElevation = 4f
+        setCardBackgroundColor(getThemeColor(com.google.android.material.R.attr.colorSurface))
     }
 
     private fun formatSize(bytes: Long): String {
         if (bytes <= 0) return "0 B"
         val units = arrayOf("B", "KB", "MB", "GB")
-        val i = if (bytes > 0) (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt() else 0
+        val i = (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt().coerceIn(0, 3)
         return String.format(Locale.US, "%.1f %s", bytes / Math.pow(1024.0, i.toDouble()), units[i])
     }
 }

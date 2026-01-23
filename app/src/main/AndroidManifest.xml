@@ -28,7 +28,8 @@
         <activity
             android:name=".ChatActivity"
             android:label="Chat Ogoat"
-            android:parentActivityName=".MainActivity" />
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name=".OgoatService"
