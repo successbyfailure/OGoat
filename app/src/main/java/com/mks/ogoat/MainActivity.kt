@@ -117,15 +117,18 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
         showLocalModelsTab() // Initial tab
 
-        // Comprobar actualizaciones de GitHub
-        checkAppUpdates()
+        // Comprobar actualizaciones de GitHub silenciosamente al inicio
+        checkAppUpdates(manual = false)
     }
 
-    private fun checkAppUpdates() {
+    private fun checkAppUpdates(manual: Boolean = false) {
         val updateManager = UpdateManager(this)
-        val currentVersion = "0.2.0" // VersionName actual
+        val currentVersion = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "0.2.0"
+        } catch (e: Exception) { "0.2.0" }
         
         lifecycleScope.launch {
+            if (manual) Toast.makeText(this@MainActivity, "Buscando actualizaciones...", Toast.LENGTH_SHORT).show()
             val release = updateManager.checkForUpdates(currentVersion)
             if (release != null) {
                 AlertDialog.Builder(this@MainActivity)
@@ -136,6 +139,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     .setNegativeButton("Más tarde", null)
                     .show()
+            } else if (manual) {
+                Toast.makeText(this@MainActivity, "Ya tienes la última versión", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -465,6 +470,30 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 32, 32, 32)
         }
+
+        // --- App Info Card ---
+        val infoCard = createCard()
+        val iContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
+        
+        val versionName = try {
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "0.2.0"
+        } catch (e: Exception) { "0.2.0" }
+
+        iContent.addView(TextView(this).apply {
+            text = "Versión instalada: $versionName"
+            setPadding(0, 0, 0, 16)
+            setTextColor(getThemeColor(android.R.attr.textColorPrimary))
+            setTypeface(null, Typeface.BOLD)
+        })
+
+        iContent.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Buscar actualizaciones"
+            setOnClickListener {
+                checkAppUpdates(manual = true)
+            }
+        })
+        infoCard.addView(iContent)
+        layout.addView(infoCard)
 
         val serverCard = createCard()
         val sContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
