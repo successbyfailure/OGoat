@@ -60,6 +60,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        
+        // Ocultar la ActionBar por defecto para evitar el doble header
+        supportActionBar?.hide()
+        
         modelManager = ModelManager.getInstance(this)
         
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -70,12 +74,22 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(getThemeColor(android.R.attr.windowBackground))
         }
 
-        // Toolbar / Title
+        // Toolbar personalizado (Este es el que tiene el logo)
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(48, 48, 48, 24)
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
         }
+        
+        // Logo
+        toolbar.addView(ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            layoutParams = LinearLayout.LayoutParams(96, 96).apply {
+                marginEnd = 24
+            }
+        })
+
         toolbar.addView(TextView(this).apply {
             text = "OGoat"
             textSize = 24f
@@ -415,6 +429,9 @@ class MainActivity : AppCompatActivity() {
                         text = "Aceptar Términos"
                         textSize = 9f
                         setPadding(16, 0, 0, 0)
+                        setIconResource(android.R.drawable.ic_menu_send)
+                        iconGravity = MaterialButton.ICON_GRAVITY_TEXT_END
+                        iconSize = 32
                         setOnClickListener {
                             startActivity(Intent(Intent.ACTION_VIEW, "https://huggingface.co/${model.id}".toUri()))
                         }
@@ -532,10 +549,19 @@ class MainActivity : AppCompatActivity() {
         // Token Card
         val tokenCard = createCard()
         val tContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
-        val til = TextInputLayout(this).apply { hint = "Hugging Face Token" }
-        val et = TextInputEditText(this).apply { setText(downloader.hfToken); inputType = 129 }
+        
+        val til = TextInputLayout(this, null, com.google.android.material.R.attr.textInputFilledStyle).apply { 
+            hint = "Hugging Face Token"
+            boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_FILLED
+        }
+        val et = TextInputEditText(this).apply { 
+            setText(downloader.hfToken)
+            inputType = 129
+            setPadding(paddingLeft, 64, paddingRight, paddingBottom)
+        }
         til.addView(et)
         tContent.addView(til)
+
         tContent.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
             text = "Guardar Token"
             setOnClickListener {
