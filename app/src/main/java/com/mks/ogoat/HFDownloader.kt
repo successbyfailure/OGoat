@@ -1,6 +1,5 @@
 package com.mks.ogoat
 
-import android.util.Log
 import io.ktor.client.*
 import io.ktor.client.engine.okhttp.*
 import io.ktor.client.plugins.contentnegotiation.*
@@ -90,7 +89,7 @@ class HFDownloader {
                 }
             }
             searchLiteRTModelsByAuthor()
-        } catch (e: Exception) {
+        } catch (ignore: Exception) {
             searchLiteRTModelsByAuthor()
         }
     }
@@ -118,7 +117,7 @@ class HFDownloader {
                 val jsonString = response.bodyAsText()
                 json.decodeFromString<List<HFModel>>(jsonString)
             } else emptyList()
-        } catch (e: Exception) {
+        } catch (ignore: Exception) {
             emptyList()
         }
     }
@@ -141,18 +140,15 @@ class HFDownloader {
                 val body = response.body ?: throw Exception("Sin datos")
                 val contentLength = body.contentLength()
                 
-                // Si es sospechosamente pequeño, revisamos si es un puntero LFS
                 if (contentLength in 1..1000) {
-                    val bytes = body.bytes() // Leemos todo el cuerpo ya que es pequeño
+                    val bytes = body.bytes() 
                     val content = String(bytes)
                     if (content.contains("version https://git-lfs.github.com")) {
-                        throw Exception("Error: El archivo es un puntero LFS (no es el modelo real).")
+                        throw Exception("Error: El archivo es un puntero LFS.")
                     }
-                    // Si no es LFS pero es pequeño, lo guardamos
                     destFile.parentFile?.mkdirs()
                     FileOutputStream(destFile).use { it.write(bytes) }
                 } else {
-                    // Descarga normal para archivos grandes
                     val source = body.source()
                     destFile.parentFile?.mkdirs()
                     
@@ -171,7 +167,6 @@ class HFDownloader {
                     }
                 }
                 
-                // Ya NO validamos si es un ZIP. Si el tamaño coincide, es válido.
                 if (contentLength > 0 && destFile.length() < contentLength) {
                    destFile.delete()
                    throw Exception("Descarga incompleta.")
