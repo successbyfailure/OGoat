@@ -1,10 +1,13 @@
 package com.mks.ogoat
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Bundle
+import android.os.StatFs
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -26,6 +29,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var modelManager: ModelManager
     private lateinit var statusText: TextView
     private lateinit var tabContainer: FrameLayout
+    private lateinit var tabs: TabLayout
     
     private var filterBin = true
     private var filterTask = true
@@ -62,7 +66,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(toolbar)
 
         // Tabs
-        val tabs = TabLayout(this).apply {
+        tabs = TabLayout(this).apply {
             addTab(newTab().setText("Modelos"))
             addTab(newTab().setText("Buscar"))
             addTab(newTab().setText("Config"))
@@ -100,6 +104,104 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 32, 32, 32)
         }
+
+        // --- Status and Control Card ---
+        val statusCard = createCard()
+        val statusContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 32, 32, 32)
+        }
+
+        // Memory Info
+        val mi = ActivityManager.MemoryInfo()
+        (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
+        val availMem = mi.availMem / (1024 * 1024)
+        val totalMem = mi.totalMem / (1024 * 1024)
+        val usedMem = totalMem - availMem
+        val memPercent = (usedMem * 100 / totalMem).toInt()
+
+        statusContent.addView(TextView(this).apply {
+            text = "Memoria RAM: $usedMem MB / $totalMem MB ($memPercent%)"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+        })
+        statusContent.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = memPercent
+            layoutParams = LinearLayout.LayoutParams(-1, 16).apply { setMargins(0, 4, 0, 16) }
+        })
+
+        // Disk Info
+        val stat = StatFs(filesDir.path)
+        val blockSize = stat.blockSizeLong
+        val totalBlocks = stat.blockCountLong
+        val availBlocks = stat.availableBlocksLong
+        val totalDisk = (totalBlocks * blockSize) / (1024 * 1024)
+        val availDisk = (availBlocks * blockSize) / (1024 * 1024)
+        val usedDisk = totalDisk - availDisk
+        val diskPercent = if (totalDisk > 0) (usedDisk * 100 / totalDisk).toInt() else 0
+
+        statusContent.addView(TextView(this).apply {
+            text = "Espacio Disco: $usedDisk MB / $totalDisk MB ($diskPercent%)"
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+        })
+        statusContent.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = diskPercent
+            layoutParams = LinearLayout.LayoutParams(-1, 16).apply { setMargins(0, 4, 0, 16) }
+        })
+
+        // Loaded Model Info & Unload Button
+        if (modelManager.isModelLoaded()) {
+            val loadedRow = LinearLayout(this).apply { 
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, 16)
+            }
+            loadedRow.addView(TextView(this).apply {
+                text = "Cargado: ${modelManager.getCurrentModelName()}"
+                textSize = 12f
+                setTextColor(Color.parseColor("#4CAF50"))
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            })
+            loadedRow.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+                text = "Descargar RAM"
+                setTextColor(Color.parseColor("#E91E63"))
+                textSize = 10f
+                setOnClickListener {
+                    modelManager.unloadModel()
+                    showLocalModelsTab()
+                }
+            })
+            statusContent.addView(loadedRow)
+        }
+
+        // Chat Button
+        val chatBtn = MaterialButton(this).apply {
+            text = "Abrir Chat de Prueba"
+            isEnabled = modelManager.isModelLoaded()
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, ChatActivity::class.java))
+            }
+        }
+        statusContent.addView(chatBtn)
+
+        // Clear Cache Button (Diagnostic)
+        statusContent.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = "Limpiar Caché de Modelos"
+            textSize = 10f
+            setOnClickListener {
+                cacheDir.deleteRecursively()
+                Toast.makeText(this@MainActivity, "Caché limpiada", Toast.LENGTH_SHORT).show()
+                showLocalModelsTab()
+            }
+        })
+
+        statusCard.addView(statusContent)
+        layout.addView(statusCard)
+        // -------------------------
         
         val localFiles = modelManager.getAvailableModelsDir().listFiles()?.filter { 
             it.name.endsWith(".bin") || it.name.endsWith(".task") || it.name.endsWith(".tflite")
@@ -107,11 +209,17 @@ class MainActivity : AppCompatActivity() {
 
         if (localFiles.isEmpty()) {
             layout.addView(TextView(this).apply {
-                text = "No hay modelos descargados.\nVe a la pestaña 'Buscar' para añadir uno."
+                text = "No hay modelos descargados."
                 gravity = Gravity.CENTER
-                setPadding(0, 100, 0, 0)
+                setPadding(0, 50, 0, 50)
             })
         } else {
+            layout.addView(TextView(this).apply {
+                text = "Modelos locales"
+                textSize = 14f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(8, 0, 0, 16)
+            })
             localFiles.forEach { file ->
                 val card = createCard()
                 val container = LinearLayout(this).apply {
@@ -130,16 +238,21 @@ class MainActivity : AppCompatActivity() {
                 })
 
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val isLoaded = modelManager.getCurrentModelName() == file.name
                 row.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                    text = "Cargar en RAM"
+                    text = if (isLoaded) "Recargar" else "Cargar en RAM"
                     textSize = 11f
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     setOnClickListener {
-                        try {
-                            modelManager.loadModel(file.absolutePath)
-                            Toast.makeText(this@MainActivity, "Modelo Cargado", Toast.LENGTH_SHORT).show()
-                        } catch (e: Exception) {
-                            Toast.makeText(this@MainActivity, "Error: ${e.message}", Toast.LENGTH_LONG).show()
+                        lifecycleScope.launch {
+                            try {
+                                Toast.makeText(this@MainActivity, "Cargando modelo...", Toast.LENGTH_SHORT).show()
+                                modelManager.loadModel(file.absolutePath)
+                                Toast.makeText(this@MainActivity, "Modelo Cargado", Toast.LENGTH_SHORT).show()
+                                showLocalModelsTab()
+                            } catch (e: Exception) {
+                                Toast.makeText(this@MainActivity, "Error: ${e.message}", Toast.LENGTH_LONG).show()
+                            }
                         }
                     }
                 })
@@ -148,7 +261,11 @@ class MainActivity : AppCompatActivity() {
                     text = "Borrar"
                     setTextColor(Color.RED)
                     textSize = 11f
-                    setOnClickListener { file.delete(); showLocalModelsTab() }
+                    setOnClickListener { 
+                        if (isLoaded) modelManager.unloadModel()
+                        file.delete()
+                        showLocalModelsTab() 
+                    }
                 })
                 container.addView(row)
                 card.addView(container)
@@ -216,7 +333,22 @@ class MainActivity : AppCompatActivity() {
                 content.addView(TextView(this).apply { text = model.id.split("/").last(); textSize = 16f; setTypeface(null, Typeface.BOLD) })
                 
                 if (model.gated != null) {
-                    content.addView(TextView(this).apply { text = "GATED - REQUIERE TOKEN"; textSize = 10f; setTextColor(Color.parseColor("#FF9800")) })
+                    val gatedRow = LinearLayout(this).apply { 
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    gatedRow.addView(TextView(this).apply { 
+                        text = "GATED - REQUIERE TOKEN"; 
+                        textSize = 10f; 
+                        setTextColor(Color.parseColor("#FF9800")) 
+                    })
+                    gatedRow.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+                        text = "Aceptar Términos"; textSize = 9f; setPadding(16,0,0,0)
+                        setOnClickListener {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://huggingface.co/${model.id}")))
+                        }
+                    })
+                    content.addView(gatedRow)
                 }
 
                 files.forEach { s ->
@@ -282,13 +414,6 @@ class MainActivity : AppCompatActivity() {
         })
         sContent.addView(btns)
         
-        sContent.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
-            text = "Abrir Chat de Prueba"
-            setOnClickListener {
-                if (modelManager.isModelLoaded()) startActivity(Intent(this@MainActivity, ChatActivity::class.java))
-                else Toast.makeText(this@MainActivity, "Carga un modelo primero", Toast.LENGTH_SHORT).show()
-            }
-        })
         serverCard.addView(sContent)
         layout.addView(serverCard)
 

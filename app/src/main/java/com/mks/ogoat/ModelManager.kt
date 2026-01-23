@@ -33,8 +33,7 @@ class ModelManager private constructor(private val context: Context) {
             if (currentModelPath == modelPath && llmInference != null) return
 
             // Close previous inference if any
-            llmInference?.close()
-            llmInference = null
+            unloadModel()
 
             val file = File(modelPath)
             if (!file.exists()) {
@@ -53,6 +52,13 @@ class ModelManager private constructor(private val context: Context) {
             llmInference = null
             throw e
         }
+    }
+
+    fun unloadModel() {
+        llmInference?.close()
+        llmInference = null
+        currentModelPath = null
+        System.gc() // Suggest GC to reclaim memory
     }
 
     suspend fun generateResponse(prompt: String): String = withContext(Dispatchers.Default) {

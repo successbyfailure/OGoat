@@ -40,7 +40,7 @@ data class HFCollectionItem(
 data class HFModel(
     val id: String,
     val siblings: List<HFSibling>? = null,
-    val gated: JsonElement? = null // Usamos JsonElement para soportar booleanos y strings
+    val gated: JsonElement? = null
 )
 
 @Serializable
@@ -78,17 +78,13 @@ class HFDownloader {
                 val rawBody = responseColl.bodyAsText()
                 val collection = json.decodeFromString<HFCollection>(rawBody)
                 
-                // Intentamos extraer el ID del modelo de forma muy flexible
                 val modelIds = collection.items
                     .filter { it.type == "model" }
                     .mapNotNull { entry ->
-                        // Buscamos "id" o "modelId" dentro del objeto "item"
                         entry.item?.jsonObject?.get("id")?.jsonPrimitive?.content
                             ?: entry.item?.jsonObject?.get("modelId")?.jsonPrimitive?.content
                     }
                 
-                Log.d("Ogoat", "IDs extraídos de la colección: ${modelIds.size}")
-
                 if (modelIds.isNotEmpty()) {
                     return@withContext modelIds.map { id ->
                         async { fetchModelDetails(id) }
@@ -96,13 +92,9 @@ class HFDownloader {
                 }
             }
             
-            // Fallback 1: Buscar por autor
-            Log.w("Ogoat", "Colección fallida o vacía. Probando búsqueda por autor...")
             val authorModels = searchLiteRTModelsByAuthor()
             if (authorModels.isNotEmpty()) return@withContext authorModels
 
-            // Fallback 2: Búsqueda general de modelos LiteRT
-            Log.w("Ogoat", "Búsqueda por autor vacía. Probando búsqueda general 'litert'...")
             return@withContext searchGeneralLiteRTModels()
 
         } catch (e: Exception) {
@@ -156,6 +148,7 @@ class HFDownloader {
     }
 
     suspend fun downloadModel(modelId: String, fileName: String, destFile: File, onProgress: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
+        // Usamos la URL de descarga directa (LFS)
         val url = "https://huggingface.co/$modelId/resolve/main/$fileName?download=true"
         val requestBuilder = Request.Builder().url(url).header("User-Agent", "Ogoat-Android")
         if (hfToken.isNotEmpty()) requestBuilder.header("Authorization", "Bearer $hfToken")
@@ -163,14 +156,24 @@ class HFDownloader {
         try {
             okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw Exception("Error HTTP ${response.code}")
+                    val errorBody = response.body?.string() ?: ""
+                    throw Exception("Error HTTP ${response.code}: $errorBody")
                 }
-                val body = response.body ?: throw Exception("Cuerpo vacío")
+                
+                val body = response.body ?: throw Exception("Cuerpo de respuesta vacío")
                 val contentLength = body.contentLength()
+                
+                // Si el archivo es muy pequeño (pocos bytes), probablemente es un puntero LFS
+                if (contentLength > 0 && contentLength < 1000) {
+                   Log.w("Ogoat", "Posible puntero LFS detectado por tamaño ($contentLength bytes)")
+                }
+
                 val source = body.source()
                 destFile.parentFile?.mkdirs()
+                
                 var bytesReadTotal = 0L
-                val buffer = ByteArray(64 * 1024)
+                val buffer = ByteArray(128 * 1024) // Buffer más grande para mejorar velocidad
+                
                 FileOutputStream(destFile).use { output ->
                     while (true) {
                         val read = source.read(buffer)
@@ -179,11 +182,32 @@ class HFDownloader {
                         bytesReadTotal += read
                         if (contentLength > 0) onProgress(bytesReadTotal, contentLength)
                     }
+                    output.flush()
+                }
+
+                // Verificación de integridad básica
+                if (contentLength > 0 && bytesReadTotal != contentLength) {
+                    destFile.delete()
+                    throw Exception("Descarga incompleta: se recibieron $bytesReadTotal de $contentLength bytes")
+                }
+                
+                // Si el archivo termina en .task, MediaPipe espera un ZIP válido
+                if (fileName.endsWith(".task") && !isValidZip(destFile)) {
+                    destFile.delete()
+                    throw Exception("El archivo .task no es un ZIP válido (descarga corrupta)")
                 }
             }
         } catch (e: Exception) {
             if (destFile.exists()) destFile.delete()
             throw e
+        }
+    }
+
+    private fun isValidZip(file: File): Boolean {
+        return try {
+            java.util.zip.ZipFile(file).use { true }
+        } catch (e: Exception) {
+            false
         }
     }
 }
