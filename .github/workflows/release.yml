@@ -24,15 +24,32 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
-    - name: Build Release APK
-      run: ./gradlew assembleRelease
+    - name: Build Debug APK (signed for distribution)
+      run: ./gradlew assembleDebug
+
+    - name: Rename APK
+      run: |
+        mv app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/Ogoat-${{ github.ref_name }}.apk
 
     - name: Create Release
       uses: softprops/action-gh-release@v2
       with:
-        files: app/build/outputs/apk/release/app-release-unsigned.apk
+        files: app/build/outputs/apk/debug/Ogoat-${{ github.ref_name }}.apk
         name: Release ${{ github.ref_name }}
         draft: false
         prerelease: false
+        body: |
+          ## Ogoat ${{ github.ref_name }}
+
+          ### Instalación
+          Descarga el APK y habilita "Instalar desde fuentes desconocidas" en tu dispositivo.
+
+          ### Características
+          - Soporte para Gemini Nano (Pixel 8 Pro+)
+          - Modelos locales MediaPipe LiteRT
+          - Servidor HTTP local con API REST
+          - Descarga de modelos desde Hugging Face
+
+          **Nota:** Este APK está firmado con certificado de desarrollo. Es seguro instalarlo en tu dispositivo.
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
