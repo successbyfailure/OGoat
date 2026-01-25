@@ -131,17 +131,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val status = modelManager.initializeGeminiNano()
             geminiNanoAvailable = status.isAvailable
-
-            // Mostrar mensaje de estado al usuario
-            if (!status.isAvailable) {
-                Toast.makeText(
-                    this@MainActivity,
-                    "Gemini Nano: ${status.message}",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-
-            showLocalModelsTab() // Refresh tab after detection
+            showLocalModelsTab()
         }
 
         checkAppUpdates(manual = false)
@@ -327,25 +317,9 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT)
                 setOnClickListener {
                     lifecycleScope.launch {
-                        val status = modelManager.initializeGeminiNano()
-                        geminiNanoAvailable = status.isAvailable
+                        modelManager.initializeGeminiNano()
                         showLocalModelsTab()
-
-                        // Mostrar resultado al usuario
-                        if (status.isAvailable) {
-                            Toast.makeText(
-                                this@MainActivity,
-                                "Gemini Nano activado correctamente",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        } else {
-                            // Mostrar diálogo con información detallada
-                            androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
-                                .setTitle("Gemini Nano no disponible")
-                                .setMessage(status.message)
-                                .setPositiveButton("OK", null)
-                                .show()
-                        }
+                        Toast.makeText(this@MainActivity, "Gemini Nano Activado", Toast.LENGTH_SHORT).show()
                     }
                 }
             })
@@ -586,6 +560,54 @@ class MainActivity : AppCompatActivity() {
         })
         infoCard.addView(iContent)
         layout.addView(infoCard)
+
+        // Gemini Nano Status Card
+        val nanoCard = createCard()
+        val nContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
+        
+        nContent.addView(TextView(this).apply {
+            text = "AICore / Gemini Nano"
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(getThemeColor(android.R.attr.textColorPrimary))
+            setPadding(0, 0, 0, 16)
+        })
+
+        val nanoStatusText = TextView(this).apply {
+            text = "Verificando estado..."
+            textSize = 13f
+            setPadding(0, 0, 0, 16)
+            setTextColor(getThemeColor(android.R.attr.textColorSecondary))
+        }
+        nContent.addView(nanoStatusText)
+
+        val refreshNanoBtn = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Actualizar Estado"
+            textSize = 11f
+            setOnClickListener {
+                lifecycleScope.launch {
+                    text = "Verificando..."
+                    isEnabled = false
+                    val status = modelManager.initializeGeminiNano()
+                    nanoStatusText.text = status.message
+                    nanoStatusText.setTextColor(if (status.isAvailable) Color.GREEN else Color.GRAY)
+                    text = "Actualizar Estado"
+                    isEnabled = true
+                    geminiNanoAvailable = status.isAvailable
+                }
+            }
+        }
+        nContent.addView(refreshNanoBtn)
+        
+        lifecycleScope.launch {
+            val status = modelManager.initializeGeminiNano()
+            nanoStatusText.text = status.message
+            nanoStatusText.setTextColor(if (status.isAvailable) Color.GREEN else Color.GRAY)
+            geminiNanoAvailable = status.isAvailable
+        }
+
+        nanoCard.addView(nContent)
+        layout.addView(nanoCard)
 
         val serverCard = createCard()
         val sContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
