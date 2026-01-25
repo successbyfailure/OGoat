@@ -1,6 +1,8 @@
 package com.mks.ogoat
 
 import android.app.ActivityManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -30,6 +32,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.net.NetworkInterface
 import java.util.Locale
+import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
     private val downloader = HFDownloader()
@@ -45,7 +48,9 @@ class MainActivity : AppCompatActivity() {
     private var geminiNanoAvailable: Boolean = false
 
     private val PREFS_NAME = "ogoat_prefs"
-    private val KEY_TOKEN = "hf_token"
+    private val KEY_HF_TOKEN = "hf_token"
+    private val KEY_API_KEY = "server_api_key"
+    private val KEY_AUTO_COPY = "auto_copy_clipboard"
 
     private fun getThemeColor(attr: Int): Int {
         val typedValue = TypedValue()
@@ -67,7 +72,7 @@ class MainActivity : AppCompatActivity() {
         modelManager = ModelManager.getInstance(this)
         
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        downloader.hfToken = prefs.getString(KEY_TOKEN, "") ?: ""
+        downloader.hfToken = prefs.getString(KEY_HF_TOKEN, "") ?: ""
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -643,9 +648,115 @@ class MainActivity : AppCompatActivity() {
         serverCard.addView(sContent)
         layout.addView(serverCard)
 
+        // API Key Configuration Card
+        val apiKeyCard = createCard()
+        val akContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
+        
+        akContent.addView(TextView(this).apply {
+            text = "Seguridad del Servidor"
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(getThemeColor(android.R.attr.textColorPrimary))
+            setPadding(0, 0, 0, 16)
+        })
+
+        val currentApiKey = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_API_KEY, "") ?: ""
+        
+        val tilApi = TextInputLayout(this, null, com.google.android.material.R.attr.textInputFilledStyle).apply { 
+            hint = "API Key Local (Opcional)"
+            boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_FILLED
+            helperText = "Si se deja vacío, no se requerirá autenticación."
+        }
+        val etApi = TextInputEditText(this).apply { 
+            setText(currentApiKey)
+            inputType = 129 // Password
+            setPadding(paddingLeft, 64, paddingRight, paddingBottom)
+        }
+        tilApi.addView(etApi)
+        akContent.addView(tilApi)
+
+        val apiBtnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 16, 0, 0) }
+        
+        apiBtnRow.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = "Guardar"
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            setOnClickListener {
+                val key = etApi.text.toString().trim()
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putString(KEY_API_KEY, key)
+                }
+                Toast.makeText(this@MainActivity, "API Key guardada", Toast.LENGTH_SHORT).show()
+            }
+        })
+
+        apiBtnRow.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = "Generar"
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            setOnClickListener {
+                val newKey = "sk-" + UUID.randomUUID().toString().substring(0, 20)
+                etApi.setText(newKey)
+            }
+        })
+
+        apiBtnRow.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = "Copiar"
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            setOnClickListener {
+                val key = etApi.text.toString()
+                if (key.isNotEmpty()) {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val clip = ClipData.newPlainText("Local API Key", key)
+                    clipboard.setPrimaryClip(clip)
+                    Toast.makeText(this@MainActivity, "Copiado al portapapeles", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+        
+        akContent.addView(apiBtnRow)
+        apiKeyCard.addView(akContent)
+        layout.addView(apiKeyCard)
+
+        // Clipboard & Automation Card
+        val automationCard = createCard()
+        val autoContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
+        
+        autoContent.addView(TextView(this).apply {
+            text = "Automatización"
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(getThemeColor(android.R.attr.textColorPrimary))
+            setPadding(0, 0, 0, 16)
+        })
+
+        val currentAutoCopy = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_AUTO_COPY, false)
+        val swAutoCopy = Switch(this).apply {
+            text = "Copiar respuesta al portapapeles"
+            isChecked = currentAutoCopy
+            setPadding(0, 16, 0, 16)
+            setTextColor(getThemeColor(android.R.attr.textColorPrimary))
+            setOnCheckedChangeListener { _, isChecked ->
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                    putBoolean(KEY_AUTO_COPY, isChecked)
+                }
+                Toast.makeText(this@MainActivity, if (isChecked) "Auto-copiar activado" else "Auto-copiar desactivado", Toast.LENGTH_SHORT).show()
+            }
+        }
+        autoContent.addView(swAutoCopy)
+
+        automationCard.addView(autoContent)
+        layout.addView(automationCard)
+
         val tokenCard = createCard()
         val tContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
         
+        tContent.addView(TextView(this).apply {
+            text = "Hugging Face"
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(getThemeColor(android.R.attr.textColorPrimary))
+            setPadding(0, 0, 0, 16)
+        })
+
         val til = TextInputLayout(this, null, com.google.android.material.R.attr.textInputFilledStyle).apply { 
             hint = "Hugging Face Token"
             boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_FILLED
@@ -664,7 +775,7 @@ class MainActivity : AppCompatActivity() {
                 val t = et.text.toString().trim()
                 downloader.hfToken = t
                 getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-                    putString(KEY_TOKEN, t)
+                    putString(KEY_HF_TOKEN, t)
                 }
                 Toast.makeText(this@MainActivity, "Guardado", Toast.LENGTH_SHORT).show()
             }

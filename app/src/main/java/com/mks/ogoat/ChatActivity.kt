@@ -1,5 +1,8 @@
 package com.mks.ogoat
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -92,8 +95,6 @@ class ChatActivity : AppCompatActivity() {
             setTextColor(getThemeColor(android.R.attr.textColorPrimary))
             setHintTextColor(getThemeColor(android.R.attr.textColorHint))
             backgroundTintList = android.content.res.ColorStateList.valueOf(getThemeColor(android.R.attr.textColorSecondary))
-            
-            // Solicitar foco y mostrar teclado
             requestFocus()
         }
         inputLayout.addView(inputField)
@@ -107,7 +108,6 @@ class ChatActivity : AppCompatActivity() {
 
         setContentView(root)
         
-        // Mostrar el teclado automáticamente después de que la vista se haya cargado
         inputField.post {
             val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
             imm.showSoftInput(inputField, InputMethodManager.SHOW_IMPLICIT)
@@ -144,8 +144,21 @@ class ChatActivity : AppCompatActivity() {
             statusMsgView.text = String.format(Locale.US, "Ogoat: %s%s", response, stats)
             scrollChat.post { scrollChat.fullScroll(View.FOCUS_DOWN) }
             
+            // Lógica de copiado automático
+            val prefs = getSharedPreferences("ogoat_prefs", Context.MODE_PRIVATE)
+            if (prefs.getBoolean("auto_copy_clipboard", false)) {
+                copyToClipboard(response)
+            }
+
             sendButton.isEnabled = true
         }
+    }
+
+    private fun copyToClipboard(text: String) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newPlainText("Ogoat Response", text)
+        clipboard.setPrimaryClip(clip)
+        Toast.makeText(this, "Respuesta copiada", Toast.LENGTH_SHORT).show()
     }
 
     private fun addMessage(sender: String, message: String): TextView {
@@ -154,6 +167,8 @@ class ChatActivity : AppCompatActivity() {
             setPadding(0, 8, 0, 8)
             textSize = 16f
             setTextColor(getThemeColor(android.R.attr.textColorPrimary))
+            // Permitir copiar manualmente al mantener pulsado
+            setTextIsSelectable(true)
         }
         chatLayout.addView(msgView)
         scrollChat.post { scrollChat.fullScroll(View.FOCUS_DOWN) }

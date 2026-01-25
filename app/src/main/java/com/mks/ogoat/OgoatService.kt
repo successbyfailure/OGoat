@@ -4,9 +4,11 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
@@ -20,7 +22,6 @@ import io.ktor.utils.io.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -69,6 +70,8 @@ class OgoatService : Service() {
     }
 
     private fun startServer() {
+        val prefs = getSharedPreferences("ogoat_prefs", Context.MODE_PRIVATE)
+        
         server = embeddedServer(Netty, port = 8080) {
             install(ContentNegotiation) {
                 json(Json {
@@ -79,34 +82,66 @@ class OgoatService : Service() {
             }
             install(CORS) {
                 anyHost()
+                allowHeader(HttpHeaders.Authorization)
+                allowHeader(HttpHeaders.ContentType)
             }
+            
             routing {
+                // Middleware de autenticación simple para compatibilidad con OpenAI
+                intercept(ApplicationCallPipeline.Call) {
+                    val apiKey = prefs.getString("server_api_key", "") ?: ""
+                    if (apiKey.isNotEmpty() && call.request.uri.startsWith("/v1/")) {
+                        val authHeader = call.request.headers[HttpHeaders.Authorization]
+                        if (authHeader == null || !authHeader.startsWith("Bearer ") || authHeader.removePrefix("Bearer ") != apiKey) {
+                            call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Invalid or missing API Key"))
+                            return@intercept finish()
+                        }
+                    }
+                }
+
                 get("/") {
                     call.respondText("Ogoat Server is running")
                 }
                 
                 get("/v1/models") {
                     val modelsDir = modelManager.getAvailableModelsDir()
-                    val models = modelsDir.listFiles()?.map { it.name } ?: emptyList()
-                    call.respond(mapOf("data" to models.map { mapOf("id" to it, "object" to "model") }))
+                    val localModels = modelsDir.listFiles()?.map { it.name } ?: emptyList()
+                    val allModels = mutableListOf<String>()
+                    allModels.addAll(localModels)
+                    if (modelManager.isUsingNano()) {
+                        allModels.add("gemini-nano")
+                    }
+                    call.respond(mapOf("data" to allModels.map { mapOf("id" to it, "object" to "model") }))
                 }
 
                 post("/v1/chat/completions") {
                     val request = call.receive<ChatCompletionRequest>()
-                    val modelFile = File(modelManager.getAvailableModelsDir(), request.model)
                     
-                    if (!modelFile.exists()) {
-                        call.respondText("Model ${request.model} not found", status = io.ktor.http.HttpStatusCode.NotFound)
-                        return@post
+                    // Manejar carga de modelo (Local o Gemini Nano)
+                    if (request.model == "gemini-nano") {
+                        if (!modelManager.isUsingNano()) {
+                            val status = modelManager.initializeGeminiNano()
+                            if (!status.isAvailable) {
+                                call.respond(HttpStatusCode.ServiceUnavailable, mapOf("error" to status.message))
+                                return@post
+                            }
+                        }
+                    } else {
+                        val modelFile = File(modelManager.getAvailableModelsDir(), request.model)
+                        if (!modelFile.exists()) {
+                            call.respond(HttpStatusCode.NotFound, mapOf("error" to "Model ${request.model} not found"))
+                            return@post
+                        }
+                        modelManager.loadModel(modelFile.absolutePath)
                     }
 
-                    modelManager.loadModel(modelFile.absolutePath)
+                    // Formatear prompt (Plantilla simple para modelos instruct)
                     val prompt = request.messages.joinToString("\n") { 
-                        "<|${it.role}|>\n${it.content}</s>" 
-                    } + "\n<|assistant|>\n"
+                        if (it.role == "user") "User: ${it.content}" else "Assistant: ${it.content}"
+                    } + "\nAssistant: "
 
                     if (request.stream) {
-                        call.respondBytesWriter(contentType = io.ktor.http.ContentType.Text.EventStream) {
+                        call.respondBytesWriter(contentType = ContentType.Text.EventStream) {
                             modelManager.generateResponseStreaming(prompt).collect { chunk ->
                                 val data = ChatCompletionResponse(
                                     id = "chatcmpl-" + System.currentTimeMillis(),
