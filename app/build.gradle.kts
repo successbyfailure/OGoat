@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId = "com.mks.ogoat"
-        minSdk = 26
+        minSdk = 30
         targetSdk = 35
         versionCode = 3
         versionName = "0.3.0"
@@ -65,6 +65,10 @@ dependencies {
 
     // MediaPipe GenAI (LiteRT)
     implementation(libs.mediapipe.tasks.genai)
+
+    // ML Kit GenAI (Gemini Nano)
+    implementation(libs.mlkit.genai)
+    implementation(libs.kotlinx.coroutines.play.services)
 
     // Serialization
     implementation(libs.kotlinx.serialization.json)

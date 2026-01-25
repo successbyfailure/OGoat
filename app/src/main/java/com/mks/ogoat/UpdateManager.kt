@@ -60,13 +60,18 @@ class UpdateManager(private val context: Context) {
     }
 
     private fun isNewer(latest: String, current: String): Boolean {
-        val l = latest.replace("v", "").split(".").map { it.toIntOrNull() ?: 0 }
-        val c = current.replace("v", "").split(".").map { it.toIntOrNull() ?: 0 }
-        for (i in 0 until minOf(l.size, c.size)) {
-            if (l[i] > c[i]) return true
-            if (l[i] < c[i]) return false
+        // Limpiar versiones de 'v' u otros caracteres y separar por puntos
+        val l = latest.replace(Regex("[^0-9.]"), "").split(".").map { it.toIntOrNull() ?: 0 }
+        val c = current.replace(Regex("[^0-9.]"), "").split(".").map { it.toIntOrNull() ?: 0 }
+        
+        val maxLen = maxOf(l.size, c.size)
+        for (i in 0 until maxLen) {
+            val lVal = l.getOrElse(i) { 0 }
+            val cVal = c.getOrElse(i) { 0 }
+            if (lVal > cVal) return true
+            if (lVal < cVal) return false
         }
-        return l.size > c.size
+        return false
     }
 
     suspend fun downloadAndInstall(release: GitHubRelease, onProgress: (Int) -> Unit) = withContext(Dispatchers.IO) {

@@ -9,7 +9,10 @@ appcompat = "1.6.1"
 material = "1.10.0"
 ktor = "2.3.12"
 mediapipeGenai = "0.10.29"
+# ML Kit GenAI Prompt API version corrected
+mlkitGenai = "1.0.0-alpha1"
 kotlinxSerialization = "1.6.3"
+kotlinxCoroutinesPlayServices = "1.10.2"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -33,6 +36,10 @@ ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negoti
 
 # MediaPipe LLM (LiteRT)
 mediapipe-tasks-genai = { group = "com.google.mediapipe", name = "tasks-genai", version.ref = "mediapipeGenai" }
+
+# ML Kit GenAI (Gemini Nano) - Corrected artifact name
+mlkit-genai = { group = "com.google.mlkit", name = "genai-prompt", version.ref = "mlkitGenai" }
+kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "kotlinxCoroutinesPlayServices" }
 
 # Serialization
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }

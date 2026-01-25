@@ -3,12 +3,12 @@ package com.mks.ogoat
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.os.StatFs
-import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private var filterTask = true
     private var filterTflite = false
     private var allModels: List<HFModel> = emptyList()
+    private var geminiNanoAvailable: Boolean = false
 
     private val PREFS_NAME = "ogoat_prefs"
     private val KEY_TOKEN = "hf_token"
@@ -61,7 +62,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         
-        // Ocultar la ActionBar por defecto para evitar el doble header
         supportActionBar?.hide()
         
         modelManager = ModelManager.getInstance(this)
@@ -74,7 +74,6 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(getThemeColor(android.R.attr.windowBackground))
         }
 
-        // Toolbar personalizado (Este es el que tiene el logo)
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(48, 48, 48, 24)
@@ -82,7 +81,6 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(-1, -2)
         }
         
-        // Logo
         toolbar.addView(ImageView(this).apply {
             setImageResource(R.mipmap.ic_launcher)
             layoutParams = LinearLayout.LayoutParams(96, 96).apply {
@@ -98,7 +96,6 @@ class MainActivity : AppCompatActivity() {
         })
         root.addView(toolbar)
 
-        // Tabs
         tabs = TabLayout(this).apply {
             addTab(newTab().setText("Modelos"))
             addTab(newTab().setText("Buscar"))
@@ -129,32 +126,53 @@ class MainActivity : AppCompatActivity() {
         })
 
         setContentView(root)
-        showLocalModelsTab() // Initial tab
+        
+        // Detect Gemini Nano
+        lifecycleScope.launch {
+            val status = modelManager.initializeGeminiNano()
+            geminiNanoAvailable = status.isAvailable
 
-        // Comprobar actualizaciones de GitHub silenciosamente al inicio
+            // Mostrar mensaje de estado al usuario
+            if (!status.isAvailable) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Gemini Nano: ${status.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+
+            showLocalModelsTab() // Refresh tab after detection
+        }
+
         checkAppUpdates(manual = false)
     }
 
     private fun checkAppUpdates(manual: Boolean = false) {
         val updateManager = UpdateManager(this)
         val currentVersion = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "0.2.0"
-        } catch (e: Exception) { "0.2.0" }
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "0.3.0"
+        } catch (e: Exception) { "0.3.0" }
         
         lifecycleScope.launch {
             if (manual) Toast.makeText(this@MainActivity, "Buscando actualizaciones...", Toast.LENGTH_SHORT).show()
             val release = updateManager.checkForUpdates(currentVersion)
             if (release != null) {
+                val isDebug = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                val message = "Versión instalada: $currentVersion\n" +
+                              "Nueva versión: ${release.tag_name}\n\n" +
+                              (if (isDebug) "⚠️ Estás en modo desarrollo. Para actualizar, es probable que debas desinstalar la versión actual debido al cambio de firma." 
+                               else "¿Quieres descargar e instalar la nueva versión?")
+
                 AlertDialog.Builder(this@MainActivity)
                     .setTitle("Nueva versión disponible")
-                    .setMessage("Se ha encontrado la versión ${release.tag_name}. ¿Quieres descargarla?")
+                    .setMessage(message)
                     .setPositiveButton("Descargar") { _, _ ->
                         startUpdateDownload(release)
                     }
                     .setNegativeButton("Más tarde", null)
                     .show()
             } else if (manual) {
-                Toast.makeText(this@MainActivity, "Ya tienes la última versión", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Ya tienes la última versión ($currentVersion)", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -186,7 +204,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(32, 32, 32, 32)
         }
 
-        // --- Status and Control Card ---
         val statusCard = createCard()
         val statusContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -195,7 +212,6 @@ class MainActivity : AppCompatActivity() {
 
         val primaryColor = getThemeColor(com.google.android.material.R.attr.colorPrimary)
 
-        // Memory Info
         val mi = ActivityManager.MemoryInfo()
         (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
         val availMem = mi.availMem / (1024 * 1024)
@@ -216,7 +232,6 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(-1, 24).apply { setMargins(0, 8, 0, 16) }
         })
 
-        // Disk Info
         val stat = StatFs(filesDir.path)
         val blockSize = stat.blockSizeLong
         val totalBlocks = stat.blockCountLong
@@ -239,7 +254,6 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(-1, 24).apply { setMargins(0, 8, 0, 16) }
         })
 
-        // Loaded Model Info & Unload Button
         if (modelManager.isModelLoaded()) {
             val loadedRow = LinearLayout(this).apply { 
                 orientation = LinearLayout.HORIZONTAL
@@ -257,14 +271,13 @@ class MainActivity : AppCompatActivity() {
                 setTextColor("#E91E63".toColorInt())
                 textSize = 10f
                 setOnClickListener {
-                    modelManager.unloadModel()
+                    modelManager.unloadAll()
                     showLocalModelsTab()
                 }
             })
             statusContent.addView(loadedRow)
         }
 
-        // Chat Button
         val chatBtn = MaterialButton(this).apply {
             text = "Abrir Chat"
             isEnabled = modelManager.isModelLoaded()
@@ -278,9 +291,79 @@ class MainActivity : AppCompatActivity() {
         statusCard.addView(statusContent)
         layout.addView(statusCard)
         
+        // Gemini Nano Section if available
+        if (geminiNanoAvailable) {
+            layout.addView(TextView(this).apply {
+                text = "Modelos del Sistema (NPU)"
+                textSize = 14f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(8, 24, 0, 16)
+                setTextColor(getThemeColor(android.R.attr.textColorPrimary))
+            })
+            
+            val card = createCard()
+            val container = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(32, 32, 32, 32)
+            }
+            container.addView(TextView(this).apply {
+                text = "Gemini Nano"
+                textSize = 16f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(getThemeColor(android.R.attr.textColorPrimary))
+            })
+            container.addView(TextView(this).apply {
+                text = "Privado • Procesado localmente en NPU"
+                textSize = 12f
+                setPadding(0, 4, 0, 16)
+                setTextColor("#4CAF50".toColorInt())
+            })
+            
+            val isUsingNano = modelManager.isUsingNano()
+            container.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = if (isUsingNano) "Activo" else "Usar Gemini Nano"
+                textSize = 11f
+                isEnabled = !isUsingNano
+                layoutParams = LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT)
+                setOnClickListener {
+                    lifecycleScope.launch {
+                        val status = modelManager.initializeGeminiNano()
+                        geminiNanoAvailable = status.isAvailable
+                        showLocalModelsTab()
+
+                        // Mostrar resultado al usuario
+                        if (status.isAvailable) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Gemini Nano activado correctamente",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            // Mostrar diálogo con información detallada
+                            androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Gemini Nano no disponible")
+                                .setMessage(status.message)
+                                .setPositiveButton("OK", null)
+                                .show()
+                        }
+                    }
+                }
+            })
+            card.addView(container)
+            layout.addView(card)
+        }
+
         val localFiles = modelManager.getAvailableModelsDir().listFiles()?.filter { 
             it.name.endsWith(".bin") || it.name.endsWith(".task") || it.name.endsWith(".tflite")
         } ?: emptyList()
+
+        layout.addView(TextView(this).apply {
+            text = "Modelos locales (GPU)"
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(8, 24, 0, 16)
+            setTextColor(getThemeColor(android.R.attr.textColorPrimary))
+        })
 
         if (localFiles.isEmpty()) {
             layout.addView(TextView(this).apply {
@@ -290,13 +373,6 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(getThemeColor(android.R.attr.textColorSecondary))
             })
         } else {
-            layout.addView(TextView(this).apply {
-                text = "Modelos locales"
-                textSize = 14f
-                setTypeface(null, Typeface.BOLD)
-                setPadding(8, 24, 0, 16)
-                setTextColor(getThemeColor(android.R.attr.textColorPrimary))
-            })
             localFiles.forEach { file ->
                 val card = createCard()
                 val container = LinearLayout(this).apply {
@@ -317,7 +393,7 @@ class MainActivity : AppCompatActivity() {
                 })
 
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                val isLoaded = modelManager.getCurrentModelName() == file.name
+                val isLoaded = modelManager.getCurrentModelName() == file.name && !modelManager.isUsingNano()
                 row.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                     text = if (isLoaded) "Recargar" else "Cargar"
                     textSize = 11f
@@ -340,7 +416,7 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(Color.RED)
                     textSize = 11f
                     setOnClickListener { 
-                        if (isLoaded) modelManager.unloadModel()
+                        if (isLoaded) modelManager.unloadAll()
                         file.delete()
                         showLocalModelsTab() 
                     }
@@ -488,13 +564,12 @@ class MainActivity : AppCompatActivity() {
             setPadding(32, 32, 32, 32)
         }
 
-        // --- App Info Card ---
         val infoCard = createCard()
         val iContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
         
         val versionName = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "0.2.0"
-        } catch (e: Exception) { "0.2.0" }
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "0.3.0"
+        } catch (e: Exception) { "0.3.0" }
 
         iContent.addView(TextView(this).apply {
             text = "Versión instalada: $versionName"
@@ -546,7 +621,6 @@ class MainActivity : AppCompatActivity() {
         serverCard.addView(sContent)
         layout.addView(serverCard)
 
-        // Token Card
         val tokenCard = createCard()
         val tContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
         
